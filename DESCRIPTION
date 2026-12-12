@@ -1,0 +1,44 @@
+Package: sRQA
+Type: Package
+Title: Symbolic Recurrence Quantification Analysis
+Version: 0.4.0
+Authors@R: c(
+    person(
+      "Paul", "Curtin",
+      email = "paul.c.p.curtin@gmail.com",
+      role = c("aut", "cre")
+    ),
+    person(
+      "Emma", "Merriman",
+      email = "etm2132@cumc.columbia.edu",
+      role = c("aut")
+    ),  
+    person(
+      "Austen", "Curtin",
+      email = "ac5867@cumc.columbia.edu",
+      role = c("aut")
+    )
+  )
+Description: This library implements methods used in symbolic analysis and 
+  symbolic recurrence quantification analysis (sRQA), a nonlinear method for 
+  characterizing repeated patterns in longitudinal time series. Continuous
+  time series are first discretized into symbols; the package then constructs 
+  symbolic recurrence matrices, computes 14 standard recurrence quantification 
+  measures, and provides plotting functions for recurrence plots. These methods
+  can then be extended to pairs of time series through symbolic cross-recurrence
+  quantification analysis (sCRQA). This pipeline is described further in
+  Curtin, Merriman, and Curtin (2026) <doi:10.1038/s41598-026-74593-2>.
+License: GPL-3
+Encoding: UTF-8
+Maintainer: Paul Curtin <paul.c.p.curtin@gmail.com>
+Suggests: knitr, rmarkdown
+Imports: ggplot2, reshape2
+VignetteBuilder: knitr
+NeedsCompilation: no
+Packaged: 2026-10-22 19:20:50 UTC; etm2132
+Author: Paul Curtin [aut, cre],
+  Emma Merriman [aut],
+  Austen Curtin [aut]
+Config/roxygen2/version: 8.1.1
+Repository: CRAN
+Date/Publication: 2026-12-12 11:30:02 UTC

@@ -1,0 +1,282 @@
+---
+title: "sRQA User Guide Vignette"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{sRQA User Guide Vignette}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>", 
+  echo=T,
+  fig.width = 8,
+  fig.height = 6,
+  out.width = "100%"
+)
+```
+
+```{r setup}
+library(sRQA)
+library(ggplot2)
+```
+
+## Symbolic Recurrence Quantification Analysis (sRQA) and You 
+The sRQA library is a tool for the implementation of symbolic recurrence quantification analysis and related computational methods. sRQA is a method of non-linear analysis that focuses on the quantification of repetitive patterns, in particular periodic and laminar (persistent) states, in longitudinal time series on any time scale. This approach is derived from and related to recurrence quantification analysis, with the primary distinction being that symbolic RQA focuses on the analysis of discretized series.
+
+The primary functional components of this library include methods for discretizing (symbolizing) continuous time series; constructing recurrence matrices and related plots; quantifying recurrence matrices; and, extending these methods to the analysis of multiple time series via cross-recurrence quantification analysis (sCRQA)
+
+---
+
+## Data and Dynamics 
+
+This user guide is intended as a practical, "hands-on" instruction in how to apply this library. Accordingly, we will need some data to play with before we continue. The below code can be run to create three distinct time series, each prototypical of 1) random noise; 2) periodic data; or, 3) chaotic data. In the latter case, we will take a single dimension of the well-characterized Lorenz system as our prototypical chaotic system. 
+
+The functions provided in this library can be applied to these data to explore the underlying dynamics in these time series, and familiarize the user with their functions. The example code exercises will refer to these example systems. 
+
+```{r, echo=T}
+# generate our stochastic (noise) time series 
+ts_noise = rnorm(200)
+
+# generate a periodic time series 
+t <- seq(0, 4*pi, length.out = 200)
+ts_periodic <- sin(t)  
+
+# generate a chaotic time series 
+lorenz <- function(x, y, z, s=10, r=28, b=8/3) {
+  dx <- s*(y - x)
+  dy <- x*(r - z) - y
+  dz <- x*y - b*z
+  c(dx, dy, dz)
+}
+x <- y <- z <- numeric(200)
+x[1] <- y[1] <- z[1] <- 1
+dt <- 0.01
+for(i in 2:200) {
+  derivs <- lorenz(x[i-1], y[i-1], z[i-1])
+  x[i] <- x[i-1] + derivs[1]*dt
+  y[i] <- y[i-1] + derivs[2]*dt
+  z[i] <- z[i-1] + derivs[3]*dt
+}
+ts_chaotic <- x
+#visualize
+oldpar <- par(mfrow = c(3, 1), mar = c(2, 4, 2, 1))
+plot(ts_noise, type = "l", main = "Stochastic (Noise)", ylab = "Value")
+plot(ts_periodic, type = "l", main = "Periodic", ylab = "Value")
+plot(ts_chaotic, type = "l", main = "Chaotic (Lorenz)", ylab = "Value")
+par(oldpar)
+
+```
+
+
+---
+
+## Symbolization
+The core functionality implicit in the application of sRQA is the transformation of time series composed of continuous measurements into a series of discrete types (symbols). The sRQA library includes multiple approaches to accomplish this, based either on the properties of the distribution, or the ordinal pattern of the time series:
+
+The sRQA library implements four approaches to symbolize time series, including:
+
+- Quantiled Ranking (method = "quantiles")
+- Ordinal patterns (method = "ordinal_patterns")
+- Run length Encoding (method = "rle")
+- Inherent (method = "categorical")
+
+---
+
+### Symbolization by Magnitude (method = "quantiles")
+The first approach we will take in constructing a symbolic time series is based on quantiling values based on the distribution of the observed time series. This is the simplest approach to symbolizing a time series, and for that reason should probably be the first step in approaching an sRQA analysis. 
+
+The below code shows the application of the symbolize_ts() function to take a raw time series - in this case, the periodic data created earlier - and discretize the values with the quantiled method. 
+```{r, echo=T}
+# apply symbolize_ts() function to symbolize the periodic signal 
+quant_symbols = sRQA::symbolize_ts(ts_periodic, method="quantiles", num_symbols=5, visualize=T)
+```
+
+Note that once the data are specified, and the quantiling method is selected (method="quantiles"), only a single parameter needs to be selected: the num_symbols. In this context, this parameter determines what order of quantiling will be used to symbolize the data. Selecting a 4, for example, will assign each raw value to a quartile; 5 will specifiy quintiles; 10 deciles, and 100 percentiles. 
+
+Note that parameters relevant to other methods, particularly, window_size, are not used in the application of quantiling, since the method is applied to each data point, rather than across a series of data points as in other methods. 
+
+Specifying visualize=T will trigger an automatic call to the visualize_symbols() function, showing how each raw data point was assigned a given symbol type (quantile). 
+
+---
+
+### Symbolization by ordinal pattern 
+Other approaches to symbolization focus on the sequential pattern of a time series within a given window. The ordinal method implemented below first ranks each data point within a given window from highest to lowest; then, assigns a given symbol type to a window based on the sequential pattern of ranked values (e.g., high-low-mid vs low-high-mid). The number of potential patterns is inherently a factorial function of window size, e.g. a window size of 3 yields 6 potential symbol types (3! = 3x2x1), whereas a window size of 4 yields 24 (4!) potential symbol types. Care must be taken to avoid exploding complexity. 
+
+The symbolize_ts function can be used to implement this approach and visualize the pattern types provided, as below, so long as window type is reasonably small <=3. 
+```{r, echo=T}
+# apply symbolize_ts() function to symbolize the periodic signal 
+ord_symbols = sRQA::symbolize_ts(ts_periodic, method="ordinal_pattern", window_size=3, num_symbols=6, visualize=T)
+```
+
+Note that this method introduced the necessity for a new parameter: window_size. This refers to the size of the sliding window used in symbol assignment. For a window size of 3, for example, the algorithm will consider successive sliding windows consisting of three points. Within each window, each datum will be ordinally ranked; and, based on the order of rankings, that window will be assigned to a given symbol type. For example, a window that goes from lowest to highest would be categorized as "increasing"; or, from highest to lowest, "decreasing"; if the highest value were in the center of the series, it would be called a "peak", or conversely a "valley." 
+
+A weakness of this method is that the number of potential symbol types expands dramatically with window_size, such that a given window_size yields a factorial equivalent number of symbols. A window_size of 3 thus yields 3! symbols, i.e. 6 symbols, while a window_size of 5 would yield 125 (5!) symbol types. 
+
+Accordingly, to maintain interpretability, window_size is constrained to 3 in the implementation of this method. 
+
+---
+
+### Symbolization by pattern detection 
+We will next generalize the general logic of the ordinal pattern approach to a more flexible method that can be extended to longer windows, and a more diverse array of symbols (and thus patterns in our data). We will refer to this as the "rle" method, standing for the run length encoding method on which this approach is based.
+
+Similar to the ordinal approach, the "rle" method begins with the specification of window_size, but this approach is more flexible and allows larger window sizes. The procedure operates by computing the sequence of ordinal first differences - meaning, each point is classified as (+1, -1, or 0) based on whether it reflects an increase, decrease, or no change relative to the prior point. Run length encoding, as applied in traditional compression methods (see for example Golomb (1966) for first principles), is then applied to this sequence, compressing sequential data into a sequence of "runs". A "run" in this context refers to a consistent sequence of consecutive directional indicators that can be used to define a basic "type" of signal dynamic - a single positive run would reflect a "monotonic increase", for example, while a sequence of positive then negative runs would be considered a "single peak". Unlike the ordinal approach, this approach can be extended to arbitrary length to capture longer and more complex patterns in data. 
+
+```{r, echo=T}
+# apply symbolize_ts() function to symbolize the periodic signal 
+shape_symbols = sRQA::symbolize_ts(ts_periodic, method="rle", window_size=10, num_symbols=8, visualize=T)
+```
+---
+
+### Symbolization by nature, i.e Intrinsic Symbolization
+Unlike the methods described above, intrinsic symbolization does not require their continuous measurements to be discretized (symbolized) - some data are inherently symbolic. Some examples include binary events or categorical states; for example, as are commonly observed in the measurement of discrete behavioral states, and/or in the analysis of language. For these types of data, the symbolization step (using the symbolize_ts() function) is unnecessary, as the discrete categories themselves serve as symbols. If the data codes categorical states as labels (e.g. "male", "female" or "noun", "verb", "adj"), it must first be converted to numeric codes. Then, numerical vectors representing intrinsic states or categories can be directly passed into subsequent sRQA analysis functions (i.e. recurrence matrix construction).
+
+Note that for this method, the num_symbols parameter is already determined by the number of unique categories in the data, and window_size does not apply since each data point is already categorized.
+
+## Recurrence Quantification Analysis 
+The symbolization of continuous data, and/or leveraging already-discrete data, could be useful in many analytical applications; for example hidden markov models, categorical analysis, and other forms of discrete analysis. The sRQA package deals explicitly with the extension of discrete data to recurrence quantification analysis (RQA). RQA is a form of non-linear dynamical analysis explicitly focused on the analysis of patterns of repetition in longitudinal signals, towards the goal of characterizing signal dynamics, and quantifying discrete signal components. RQA can be conceptualized as involving two discrete steps: first, the construction of a recurrence plot; and, secondly, the quantification of recurrence features that emerge in the recurrence plot.
+
+### Recurrence Plots
+The first stage of a recurrence analysis is the implementation of a recurrence plot. A recurrence plot visualizes a recurrence matrix, where each value in the matrix is a binary indicator representing whether a state in the time series recurs. In sRQA, this is constructed by comparing each symbolic point (rather than continuous data points) in the time series to every other symbolic state and if it recurs. The varying properties of this plot reveals the underlying dynamics of a system. Diagonal lines and boxes in a plot represent periods where the system returned to that same state (periodic behavior), vertical and horizontal lines represent periods where the system stayed in that same state (laminar behavior), and individual/isolated points represent irregular patterns (stochastic behavior). 
+
+### Recurrence Quantification Analysis Measures 
+Once the recurrence matrix and plot is generated, we can quantify the distribution of recurrence features - that is, vertical and horizontal points - to describe dynamics in the observed system. These quantified metrics include: 
+
+* Recurrence rate (RR): proportion of recurrent points (measures predictability of a system)
+* Determinism (DET): proportion of recurrent points forming diagonal lines (measures deterministic behavior)
+* Mean diagonal length (L): mean length of diagonal structures (measures mean periodic behavior)
+* Longest diagonal length (Lmax): maximum diagonal length in the system (longest deterministic behavior)
+* Divergence (DIV): inverse of Lmax
+* Entropy (ENTR): entropy of diagonal length distribution (complexity of deterministic behavior) 
+* Laminarity (LAM): proportion of recurrent points that form diagonal lines (indicates predictability of a system)
+* Trapping time (TT): mean length of vertical line structures (how long a system is in similar states)
+* Maximum vertical line (Vmax): longest vertical line in the system (longest unchanging period) 
+* Vertical entropy (VENTR): entropy of vertical line distribution (complexity of unchanging states) 
+* Mean recurrence time (MRT): average vertical distance between recurring structures (avg time to return to a state) 
+* Recurrence time entropy (RTE): entropy of recurrence time distribution (measures how often a state returns) 
+* Most probable recurrence time count (NMPRT): frequency of most common recurrence time (ID most common pattern) 
+* TREND: slope of recurrence rate across diagonals (drift in the system's dynamics)
+
+*For more detailed definitions of these 14 metrics, see Marwan et al. (2007), Webber & Zbilut (2005), Marwan & Webber (2015).*
+
+### Applying sRQA
+Having already symbolized our time series (section 3) and defined what recurrence matrices, plots, and metrics measure, we can now apply the full sRQA workflow to our three symbolized dynamical systems. sRQA uses two key parameters to create the recurrence matrix: embedding dimension (how many consecutive symbols must match) and time delay (spacing between each compared symbol). This symbolic approach enables run length encoding of recurrence patterns in a time series, and normalizes data across units (especially helpful for cross-recurrence analysis). Importantly, because data is symbolized, recurrence plots and metrics will now capture the recurrence patterns of symbolic states (i.e. increasing, peak, etc) rather than exact numerical/continuous values.
+
+### RQA in Stochastic Data 
+When applying sRQA to random noise (stochastic data), we expect to see minimal recurrence patterns, as reflected in both its recurrence plot and RQA metrics. 
+```{r}
+# Symbolize the stochastic time series
+noise_symbols <- sRQA::symbolize_ts(ts_noise, method="quantiles", num_symbols=5, visualize = T)
+
+# Create recurrence matrix
+rm_noise <- sRQA::symbolic_recurrence_matrix(noise_symbols, embedding_dimension=1, time_delay=1)
+
+# Visualize recurrence plot
+sRQA::symbol_recurrence_plot(noise_symbols, title="Symbolic Recurrence Plot: Stochastic System")
+
+# Calculate RQA metrics
+rqa_noise <- sRQA::quant_rqa(rm_noise)
+print(rqa_noise)
+```
+The recurrence plot exhibits scattered/isolated points with few structures, reflecting the lack of symbolic state recurrence in this stochastic system. Quantified RQA metrics, such as a low Lmax, also reflect this.
+
+### RQA in Periodic Data 
+When applying sRQA to a predictable system (sin wave), we expect to see structured recurrence patterns, as reflected in its recurrence plot and RQA metrics. 
+```{r}
+# Symbolize the periodic time series
+periodic_symbols <- sRQA::symbolize_ts(ts_periodic, method="quantiles", num_symbols=5, visualize = T)
+
+# Create recurrence matrix
+rm_periodic <- sRQA::symbolic_recurrence_matrix(periodic_symbols, embedding_dimension=1, time_delay=1)
+
+# Visualize recurrence plot
+sRQA::symbol_recurrence_plot(periodic_symbols, title="Symbolic Recurrence Plot: Periodic System")
+
+# Calculate RQA metrics
+rqa_periodic <- sRQA::quant_rqa(rm_periodic)
+print(rqa_periodic)
+```
+The recurrence plot exhibits clear diagonal lines with box structures, reflecting high symbolic state recurrence in this periodic system. Quantified RQA metrics, such as high Lmax, also reflect this.
+
+### RQA in Chaotic Data 
+When applying sRQA to a chaotic system (Lorenz), we expect to see something between structured and unstructured recurrence patterns, as reflected in its recurrence plot and RQA metrics. 
+```{r}
+# Symbolize the chaotic time series
+chaotic_symbols <- sRQA::symbolize_ts(ts_chaotic, method="quantiles", num_symbols=5, visualize = T)
+
+# Create recurrence matrix
+rm_chaotic <- sRQA::symbolic_recurrence_matrix(chaotic_symbols, embedding_dimension=1, time_delay=1)
+
+# Visualize recurrence plot
+sRQA::symbol_recurrence_plot(chaotic_symbols, title="Symbolic Recurrence Plot: Chaotic System")
+
+# Calculate RQA metrics
+rqa_chaotic <- sRQA::quant_rqa(rm_chaotic)
+print(rqa_chaotic)
+```
+The recurrence plot exhibits a complex, intermediate structure that is more organized than our noisy data but less regular than our periodic data, reflecting the moderate amount of symbolic state recurrence in this system. Quantified RQA metrics, such as a moderate Lmax, also reflect this. 
+
+## Using sRQA to Distinguish Systems 
+A key application of RQA is the classification of dynamical systems based on their recurrence patterns. Different systems (stochastic, periodic, chaotic) produce distinct patterns in plots and RQA metrics that can be used to classify unknown time series systems. By symbolizing raw time series into discrete units/categories, sRQA shifts focus from continuous, numerical values to ordinal patterns and sequential dynamics. This is a distinction that reveals underlying structure on how systems evolve over time, such as states transitioning, repeating, or following stochastic or chaotic trajectories. This symbolic representation captures dynamical information differently, making patterns visible that might have been obscured in continuous/numerical approaches. By comparing recurrence plots and quantified metrics across different symbolized systems, the sRQA package provides an approach to identify the underlying dynamics of various time series. 
+
+Using the systems defined and characterized in the example code above, we show how sRQA metrics vary across stochastic, periodic, and chaotic systems. In practice, this approach can be combined with window-based analysis for the detection of regime-shifts within systems; or, applied across the analysis of time-series from multiple systems and/or biological samples/participants to create sampling distributions for standard biostatistical analytical pipelines. 
+
+```{r}
+rqa_df <- data.frame(
+  System = c("Noise", "Periodic", "Chaotic"),
+  DET = c(rqa_noise$DET, rqa_periodic$DET, rqa_chaotic$DET),
+  L = c(rqa_noise$L, rqa_periodic$L, rqa_chaotic$L),
+  Lmax = c(rqa_noise$Lmax, rqa_periodic$Lmax, rqa_chaotic$Lmax),
+  DIV = c(rqa_noise$DIV, rqa_periodic$DIV, rqa_chaotic$DIV),
+  ENTR = c(rqa_noise$ENTR, rqa_periodic$ENTR, rqa_chaotic$ENTR),
+  LAM = c(rqa_noise$LAM, rqa_periodic$LAM, rqa_chaotic$LAM),
+  TT = c(rqa_noise$TT, rqa_periodic$TT, rqa_chaotic$TT),
+  Vmax = c(rqa_noise$Vmax, rqa_periodic$Vmax, rqa_chaotic$Vmax),
+  VENTR = c(rqa_noise$VENTR, rqa_periodic$VENTR, rqa_chaotic$VENTR),
+  MRT = c(rqa_noise$MRT, rqa_periodic$MRT, rqa_chaotic$MRT),
+  RTE = c(rqa_noise$RTE, rqa_periodic$RTE, rqa_chaotic$RTE),
+  NMPRT = c(rqa_noise$NMPRT, rqa_periodic$NMPRT, rqa_chaotic$NMPRT),
+  TREND = c(rqa_noise$TREND, rqa_periodic$TREND, rqa_chaotic$TREND)
+)
+
+rqa_long <- reshape(rqa_df,
+                    direction = "long",
+                    varying = names(rqa_df)[-1],
+                    v.names = "Value",
+                    timevar = "Measure",
+                    times = names(rqa_df)[-1],
+                    idvar = "System")
+rownames(rqa_long) <- NULL
+
+rqa_long$System <- factor(rqa_long$System, levels = c("Noise", "Periodic", "Chaotic"))
+
+# Set system order
+rqa_long$System <- factor(rqa_long$System, levels = c("Noise", "Periodic", "Chaotic"))
+
+# Plot
+ggplot(rqa_long, aes(x = System, y = Value, fill = System)) +
+  geom_col() +
+  facet_wrap(~ Measure, scales = "free_y") +
+  scale_fill_brewer(palette = "Set2") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(hjust = 0.5)
+  ) +
+  labs(title = "Regime Comparison with sRQA", x = NULL, y = NULL)
+```
+
+## References
+
+Curtin, A., Merriman, E. & Curtin, P.C. sRQA: an integrative pipeline for symbolic recurrence quantification analysis. Sci Rep (2026).
+
+N. Marwan et al., "Recurrence plots for the analysis of complex systems", *Phys. Reports* 438(5-6), 237-329 (2007).
+
+C.L. Webber & J.P. Zbilut, "Recurrence Quantification Analysis of Nonlinear Dynamical Systems", in: Riley MA & Van Orden GC, Tutorials in Contemporary Nonlinear Methods for the Behavioral Sciences, 26-94 (2005).
+
+N. Marwan & C.L. Webber, "Mathematical and computational foundations of recurrence quantifications", in: Webber, C.L. & N. Marwan (eds.), *Recurrence Quantification Analysis. Theory and Best Practices*, Springer, pp. 3-43 (2015).
+
+Golomb, S. W. (1966). Run-length encodings. IEEE Transactions on Information Theory, 12(3), 399–401.
